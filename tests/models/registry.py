@@ -545,6 +545,9 @@ _TEXT_GENERATION_EXAMPLE_MODELS = {
         tokenizer="meta-llama/Llama-2-7b",
         trust_remote_code=True,
     ),
+    "YOCOForCausalLM": _HfExamplesInfo(
+        "yoco/yoco-moe-30a3b", trust_remote_code=True, is_available_online=False
+    ),
     "Zamba2ForCausalLM": _HfExamplesInfo("Zyphra/Zamba2-7B-instruct"),
     "MiMoForCausalLM": _HfExamplesInfo("XiaomiMiMo/MiMo-7B-RL", trust_remote_code=True),
     "MiMoV2FlashForCausalLM": _HfExamplesInfo(
