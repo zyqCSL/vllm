@@ -590,6 +590,12 @@ _TEXT_GENERATION_EXAMPLE_MODELS = {
         },
     ),
     "Zamba2ForCausalLM": _HfExamplesInfo("Zyphra/Zamba2-7B-instruct"),
+    "YOCOForCausalLM": _HfExamplesInfo(
+        "hf-weights",
+        trust_remote_code=True,
+        max_model_len=20480,
+        is_available_online=False,
+    ),
     "MiMoForCausalLM": _HfExamplesInfo("XiaomiMiMo/MiMo-7B-RL", trust_remote_code=True),
     "MiMoV2FlashForCausalLM": _HfExamplesInfo(
         "XiaomiMiMo/MiMo-V2-Flash", trust_remote_code=True

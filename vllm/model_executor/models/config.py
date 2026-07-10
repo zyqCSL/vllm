@@ -657,6 +657,97 @@ class VoyageQwen3BidirectionalEmbedModelConfig(VerifyAndUpdateConfig):
         model_config.hf_config.embedding_size = model_config.hf_config.num_labels
 
 
+class YOCOForCausalLMConfig(VerifyAndUpdateConfig):
+    @staticmethod
+    def verify_and_update_model_config(model_config: "ModelConfig") -> None:
+        """Materialize YOCO training defaults omitted from the served config and
+        fail closed on unsupported serving modes.
+
+        ``hf-weights/config.json`` omits several fields that carry training
+        defaults: ``cross_kv_head`` (defaults to ``kv_head``), ``rope_dim``
+        (``0`` -> the cross-decoder is NoPE), ``dense_layers`` (``0`` -> every
+        layer is MoE) and ``sparse_attention`` (``False`` -> the Indexer/sparse
+        path is inactive and out of scope).  They are materialized here so the
+        model builder can rely on them.  Variants this build does not implement
+        -- cross-decoder RoPE, sparse attention, or dense FFN layers -- are
+        rejected instead of being silently mis-served.
+        """
+        config = model_config.hf_config
+        kv_head = getattr(config, "kv_head", None)
+        if kv_head is None:
+            kv_head = getattr(config, "num_key_value_heads", None)
+        if getattr(config, "kv_head", None) is None and kv_head is not None:
+            config.kv_head = kv_head
+        if getattr(config, "head", None) is None:
+            num_heads = getattr(config, "num_attention_heads", None)
+            if num_heads is not None:
+                config.head = num_heads
+        if getattr(config, "n_layers", None) is None:
+            num_layers = getattr(config, "num_hidden_layers", None)
+            if num_layers is not None:
+                config.n_layers = num_layers
+        if getattr(config, "rms_norm_eps", None) is None:
+            norm_eps = getattr(config, "norm_eps", None)
+            if norm_eps is not None:
+                config.rms_norm_eps = norm_eps
+        if getattr(config, "max_position_embeddings", None) is None:
+            max_seq_len = getattr(config, "max_seq_len", None)
+            if max_seq_len is not None:
+                config.max_position_embeddings = max_seq_len
+        if getattr(config, "cross_kv_head", None) is None:
+            config.cross_kv_head = kv_head
+        if getattr(config, "rope_dim", None) is None:
+            config.rope_dim = 0
+        if getattr(config, "dense_layers", None) is None:
+            config.dense_layers = 0
+        if getattr(config, "sparse_attention", None) is None:
+            config.sparse_attention = False
+
+        if getattr(config, "diff_attention", True) is not True:
+            raise ValueError(
+                "YOCO serving requires differential attention; checkpoints "
+                "with diff_attention=False are not supported by this model."
+            )
+        if config.rope_dim != 0:
+            raise ValueError(
+                "YOCO cross-decoder RoPE (rope_dim != 0) is not supported by "
+                "this serving build; the served checkpoint is NoPE "
+                "(rope_dim == 0)."
+            )
+        if config.sparse_attention:
+            raise ValueError(
+                "YOCO sparse attention (Indexer path) is out of scope for this "
+                "serving build; only dense differential attention is "
+                "implemented."
+            )
+        if config.dense_layers != 0:
+            raise ValueError(
+                "YOCO dense FFN layers (dense_layers != 0) are not supported by "
+                "this serving build; every served layer is MoE "
+                "(dense_layers == 0)."
+            )
+
+    @staticmethod
+    def verify_and_update_config(vllm_config: "VllmConfig") -> None:
+        """YOCO (You Only Cache Once) decoder-decoder setup.
+
+        The self-decoder runs ``universal_loop`` passes over shared weights,
+        each with its own sliding-window KV cache, and the cross-decoder shares
+        a single global KV cache via ``kv_sharing_target_layer_name``.  Ordinary
+        KV sharing (no allocation for the consumer cross layers) is always
+        active; the fast-prefill optimization is a stretch goal that is NOT
+        implemented for YOCO, so it is forced off to keep base correctness
+        independent of it (the cross producer must see all prompt tokens).
+        """
+        cache_config = vllm_config.cache_config
+        if cache_config.kv_sharing_fast_prefill:
+            logger.warning(
+                "kv_sharing_fast_prefill is not implemented for YOCO; "
+                "disabling it. Base correctness does not depend on it."
+            )
+            cache_config.kv_sharing_fast_prefill = False
+
+
 MODELS_CONFIG_MAP: dict[str, type[VerifyAndUpdateConfig]] = {
     "ColBERTJinaRobertaModel": JinaRobertaModelConfig,
     "ColQwen3_5": Qwen3_5ForConditionalGenerationConfig,
@@ -692,4 +783,5 @@ MODELS_CONFIG_MAP: dict[str, type[VerifyAndUpdateConfig]] = {
     "Qwen3_5MoeForConditionalGeneration": Qwen3_5ForConditionalGenerationConfig,
     "VoyageQwen3BidirectionalEmbedModel": VoyageQwen3BidirectionalEmbedModelConfig,
     "XLMRobertaModel": JinaRobertaModelConfig,
+    "YOCOForCausalLM": YOCOForCausalLMConfig,
 }
